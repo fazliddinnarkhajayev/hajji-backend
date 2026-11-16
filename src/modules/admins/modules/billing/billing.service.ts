@@ -54,7 +54,11 @@ export class AdminBillingService {
       .leftJoin(`${C} as c`, 'c.code', 'a.currency_code')
       .where('a.is_deleted', false)
       .whereNull('a.deleted_at')
-      .select('a.id', 'a.name', 'a.status', 'a.coin_balance', 'a.currency_code', 'c.symbol as currency_symbol', 'c.coin_price')
+      .select(
+        'a.id', 'a.name', 'a.status', 'a.coin_balance', 'a.currency_code', 'c.symbol as currency_symbol', 'c.coin_price',
+        this.db.raw(`to_char(a.trial_until, 'YYYY-MM-DD') as trial_until`),
+        this.db.raw('(a.trial_until IS NOT NULL AND a.trial_until >= CURRENT_DATE) as trial_active'),
+      )
       .orderBy('a.name');
     return rows.map((r) => ({ ...r, coin_price: Number(r.coin_price) }));
   }
@@ -83,6 +87,35 @@ export class AdminBillingService {
     if (!currency) throw new BadRequestException('Unknown or inactive currency');
     await this.db(AG).where({ id: agencyId }).update({ currency_code: code, updated_at: new Date() });
     return this.billing.wallet(agencyId);
+  }
+
+  /**
+   * Starts or extends the agency's free test period. null ends it now: a running trial gets
+   * yesterday as its last day (so both panels still show when it ended), otherwise nothing changes.
+   */
+  async setTrial(agencyId: string, trialUntil: string | null) {
+    await this.agency(this.db, agencyId);
+    const q = this.db(AG).where({ id: agencyId });
+    if (trialUntil === null) {
+      await q.where('trial_until', '>=', this.db.raw('CURRENT_DATE'))
+        .update({ trial_until: this.db.raw(`CURRENT_DATE - 1`), updated_at: new Date() });
+    } else {
+      await q.update({ trial_until: trialUntil, updated_at: new Date() });
+    }
+    return this.billing.wallet(agencyId);
+  }
+
+  /** One pilgrim's activations in every agency, newest first (one row per group). */
+  async pilgrimActivations(pilgrimId: string) {
+    return this.db(`${A} as pa`)
+      .join(`${AG} as ag`, 'ag.id', 'pa.agency_id')
+      .leftJoin(`${TABLE_NAMES.GROUPS} as g`, 'g.id', 'pa.group_id')
+      .where('pa.pilgrim_id', pilgrimId)
+      .select(
+        'pa.id', 'pa.agency_id', 'ag.name as agency_name', 'pa.group_id', 'g.name as group_name', 'pa.status', 'pa.source',
+        'pa.coins', 'pa.reused_from_id', 'pa.transaction_id', 'pa.created_at', 'pa.consumed_at', 'pa.closed_at',
+      )
+      .orderBy('pa.created_at', 'desc');
   }
 
   async topup(agencyId: string, dto: TopupDto, userId?: string) {
@@ -191,7 +224,7 @@ export function refundRequestSelect(db: Knex, q: Knex.QueryBuilder) {
     .select(
       'r.id', 'r.number', 'r.agency_id', 'ag.name as agency_name', 'r.activation_id', 'r.reason', 'r.comment', 'r.status',
       'r.previous_status', 'r.had_documents', 'r.admin_comment', 'r.created_at', 'r.decided_at', 'du.username as decided_by_name',
-      'pa.coins', 'pa.pilgrim_id', 'pa.group_id', 'g.name as group_name', 'p.passport_number',
+      'pa.coins', 'pa.source', 'pa.pilgrim_id', 'pa.group_id', 'g.name as group_name', 'p.passport_number',
       db.raw(`NULLIF(TRIM(CONCAT_WS(' ', p.last_name, p.first_name, p.middle_name)), '') as pilgrim_name`),
     );
 }

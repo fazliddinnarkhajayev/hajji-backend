@@ -32,6 +32,8 @@ export class AgencyBillingService {
       .leftJoin(`${TABLE_NAMES.PILGRIMS} as p`, 'p.id', 'pa.pilgrim_id')
       .where('pa.agency_id', agencyId);
     if (q.status) base.where('pa.status', q.status);
+    if (q.source) base.where('pa.source', q.source);
+    if (q.pilgrim_id) base.where('pa.pilgrim_id', q.pilgrim_id);
     if (q.refundable === 'true') base.whereIn('pa.status', ['IN_USE', 'FREE']).where('pa.coins', '>', 0);
     const text = q.q?.trim();
     if (text) {
@@ -43,7 +45,8 @@ export class AgencyBillingService {
       .clone()
       .leftJoin(`${TABLE_NAMES.GROUPS} as g`, 'g.id', 'pa.group_id')
       .select(
-        'pa.id', 'pa.pilgrim_id', 'pa.status', 'pa.coins', 'pa.group_id', 'g.name as group_name', 'pa.created_at', 'pa.consumed_at',
+        'pa.id', 'pa.pilgrim_id', 'pa.status', 'pa.source', 'pa.coins', 'pa.group_id', 'g.name as group_name',
+        'pa.reused_from_id', 'pa.created_at', 'pa.consumed_at', 'pa.closed_at',
         'p.passport_number', this.db.raw(`NULLIF(TRIM(CONCAT_WS(' ', p.last_name, p.first_name, p.middle_name)), '') as pilgrim_name`),
       )
       .orderBy('pa.created_at', 'desc')

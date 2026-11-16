@@ -3,7 +3,7 @@ import { AdminOnlyGuard } from 'src/shared/guards/admin-only.guard';
 import { CurrentUser } from 'src/shared/decorators';
 import { AdminBillingService } from './billing.service';
 import {
-  AdjustDto, CreateCurrencyDto, DecideRefundDto, RefundRequestsQueryDto, SetAgencyCurrencyDto, TopupDto, TransactionsQueryDto, UpdateCurrencyDto,
+  AdjustDto, CreateCurrencyDto, DecideRefundDto, RefundRequestsQueryDto, SetAgencyCurrencyDto, SetAgencyTrialDto, TopupDto, TransactionsQueryDto, UpdateCurrencyDto,
 } from './dto/billing.dto';
 
 const uid = (user: any): string | undefined => user?.user_id ?? user?.id;
@@ -46,6 +46,16 @@ export class AdminBillingController {
   @Patch('agencies/:id/currency')
   setCurrency(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetAgencyCurrencyDto) {
     return this.service.setCurrency(id, dto.currency_code);
+  }
+
+  @Patch('agencies/:id/trial')
+  setTrial(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetAgencyTrialDto) {
+    return this.service.setTrial(id, dto.trial_until);
+  }
+
+  @Get('pilgrims/:id/activations')
+  pilgrimActivations(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.pilgrimActivations(id);
   }
 
   @Post('agencies/:id/topup')

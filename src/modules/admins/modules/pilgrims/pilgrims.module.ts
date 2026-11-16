@@ -6,9 +6,10 @@ import { PilgrimAgencyHistoryDao } from 'src/shared/dao/pilgrim-agency-history.d
 import { PilgrimDeleteRequestDao } from 'src/shared/dao/pilgrim-delete-request.dao';
 import { UsersModule } from 'src/modules/users/users.module';
 import { SundryService } from 'src/shared/services/sundry.service';
+import { SharedModule } from 'src/shared/shared.module';
 
 @Module({
-  imports: [UsersModule],
+  imports: [UsersModule, SharedModule],
   providers: [PilgrimsService, PilgrimsDao, PilgrimAgencyHistoryDao, PilgrimDeleteRequestDao, SundryService],
   controllers: [PilgrimsController],
 })

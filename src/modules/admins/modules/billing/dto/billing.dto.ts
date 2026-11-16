@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
-  IsBoolean, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsPositive, IsString, Length, Matches, MaxLength, Min, NotEquals,
+  IsBoolean, IsDateString, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsPositive, IsString, Length, Matches, MaxLength, Min, NotEquals,
+  ValidateIf,
 } from 'class-validator';
 import { PaginationDto } from 'src/shared/dto/pagination.dto';
 import { TRANSACTION_TYPES } from 'src/shared/services/billing.service';
@@ -36,6 +37,14 @@ export class UpdateCurrencyDto {
 export class SetAgencyCurrencyDto {
   @Matches(/^[A-Z]{3}$/)
   currency_code: string;
+}
+
+export class SetAgencyTrialDto {
+  /** Last free day, inclusive (YYYY-MM-DD). null ends a running test period now (last day = yesterday). */
+  @ValidateIf((_, v) => v !== null)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'trial_until must be a date like 2026-12-31' })
+  @IsDateString({ strict: true })
+  trial_until: string | null;
 }
 
 export class TopupDto {

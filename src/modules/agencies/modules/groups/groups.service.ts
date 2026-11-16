@@ -169,7 +169,8 @@ export class GroupsService {
 
   /**
    * Adds the pilgrim and takes one coin for them in the same transaction (free if they already
-   * hold an unused activation). No coins: 402 INSUFFICIENT_COINS and nothing is written.
+   * hold an unused activation or the agency is in its test period). No coins: 402
+   * INSUFFICIENT_COINS and nothing is written.
    */
   async addPilgrimToGroup(groupId: string, agencyId: string, pilgrimId: string, userId?: string): Promise<any> {
     return this.db.transaction(async (trx) => {
@@ -191,7 +192,7 @@ export class GroupsService {
         throw new BadRequestException('Pilgrim must belong to the same agency as the group to be added');
       }
 
-      const activation = await this.billing.activateForGroup(trx, agencyId, pilgrimId, groupId, userId);
+      const activation = await this.billing.activateForGroup(trx, group.agency_id, pilgrimId, groupId, userId);
       const groupMember = await this.groupMembersDao.addPilgrimToGroup(groupId, pilgrimId, trx);
 
       const fullName = [pilgrim.first_name, pilgrim.middle_name, pilgrim.last_name].filter(Boolean).join(' ');
@@ -204,6 +205,7 @@ export class GroupsService {
           pilgrim_name: fullName || 'Unknown',
           joined_at: groupMember.joined_at,
           coins_charged: activation.charged,
+          activation_source: activation.source,
         },
       };
     });

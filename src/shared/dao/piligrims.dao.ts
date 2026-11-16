@@ -289,11 +289,16 @@ export class PilgrimsDao extends BaseDao<Pilgrim> {
             JOIN ${TABLE_NAMES.GROUPS} g ON g.id = gm.group_id
             WHERE gm.pilgrim_id = ${TABLE_NAMES.PILGRIMS}.id LIMIT 1) as "group"`,
         ),
-        // Coin activation for the pilgrim's current agency: IN_USE | FREE | REFUND_PENDING, or null.
+        // Live coin activation for the pilgrim's current agency: status IN_USE | FREE | REFUND_PENDING (or null) and source PAID | TRIAL | LEGACY.
         this.db.raw(
           `(SELECT pa.status FROM ${TABLE_NAMES.PILGRIM_ACTIVATIONS} pa
             WHERE pa.pilgrim_id = ${TABLE_NAMES.PILGRIMS}.id AND pa.agency_id = ${TABLE_NAMES.PILGRIMS}.agency_id
               AND pa.status IN ('IN_USE', 'FREE', 'REFUND_PENDING') LIMIT 1) as activation_status`,
+        ),
+        this.db.raw(
+          `(SELECT pa.source FROM ${TABLE_NAMES.PILGRIM_ACTIVATIONS} pa
+            WHERE pa.pilgrim_id = ${TABLE_NAMES.PILGRIMS}.id AND pa.agency_id = ${TABLE_NAMES.PILGRIMS}.agency_id
+              AND pa.status IN ('IN_USE', 'FREE', 'REFUND_PENDING') LIMIT 1) as activation_source`,
         ),
       )
       .where((builder) => this.applyListFilters(builder, where))
@@ -341,11 +346,16 @@ export class PilgrimsDao extends BaseDao<Pilgrim> {
             JOIN ${TABLE_NAMES.GROUPS} g ON g.id = gm.group_id
             WHERE gm.pilgrim_id = ${TABLE_NAMES.PILGRIMS}.id LIMIT 1) as "group"`,
         ),
-        // Coin activation for the pilgrim's current agency: IN_USE | FREE | REFUND_PENDING, or null.
+        // Live coin activation for the pilgrim's current agency: status IN_USE | FREE | REFUND_PENDING (or null) and source PAID | TRIAL | LEGACY.
         this.db.raw(
           `(SELECT pa.status FROM ${TABLE_NAMES.PILGRIM_ACTIVATIONS} pa
             WHERE pa.pilgrim_id = ${TABLE_NAMES.PILGRIMS}.id AND pa.agency_id = ${TABLE_NAMES.PILGRIMS}.agency_id
               AND pa.status IN ('IN_USE', 'FREE', 'REFUND_PENDING') LIMIT 1) as activation_status`,
+        ),
+        this.db.raw(
+          `(SELECT pa.source FROM ${TABLE_NAMES.PILGRIM_ACTIVATIONS} pa
+            WHERE pa.pilgrim_id = ${TABLE_NAMES.PILGRIMS}.id AND pa.agency_id = ${TABLE_NAMES.PILGRIMS}.agency_id
+              AND pa.status IN ('IN_USE', 'FREE', 'REFUND_PENDING') LIMIT 1) as activation_source`,
         ),
       )
       .where((builder) => this.applyListFilters(builder, where))

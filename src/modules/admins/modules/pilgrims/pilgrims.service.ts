@@ -12,6 +12,7 @@ import { UpdatePilgrimDto } from "./dto/update-pilgrim.dto";
 import { TABLE_NAMES } from "src/shared/constants";
 import { PaginatedResult } from "src/shared/interfaces/pagination.interface";
 import { SundryService } from "src/shared/services/sundry.service";
+import { BillingService } from "src/shared/services/billing.service";
 
 @Injectable()
 export class PilgrimsService extends BaseService<Pilgrim, PilgrimsDao> {
@@ -21,8 +22,29 @@ export class PilgrimsService extends BaseService<Pilgrim, PilgrimsDao> {
     private readonly deleteRequestDao: PilgrimDeleteRequestDao,
     private readonly usersService: UsersService,
     private readonly sundryService: SundryService,
+    private readonly billing: BillingService,
   ) {
     super(pilgrimsDao);
+  }
+
+  /**
+   * Takes the pilgrim out of their group, room and room request, and settles the group's coin
+   * activation (FREE or CONSUMED, see BillingService.releaseMember). Refuses while the pilgrim
+   * guides a group that is still running, so the group is never left without its guide.
+   */
+  private async leaveGroup(t: Knex.Transaction, pilgrimId: string): Promise<void> {
+    const leads = await t(TABLE_NAMES.GROUPS)
+      .where({ guide_pilgrim_id: pilgrimId, is_deleted: false })
+      .whereNot({ status: 'CANCELLED' })
+      .whereRaw('return_date::date >= CURRENT_DATE')
+      .first('name');
+    if (leads) throw new BadRequestException(`Pilgrim is the guide of group "${leads.name}"`);
+
+    await t(TABLE_NAMES.ROOM_MEMBERS).where({ pilgrim_id: pilgrimId }).delete();
+    await t(TABLE_NAMES.ROOM_REQUEST_MEMBERS).where({ pilgrim_id: pilgrimId }).delete();
+    const membership = await t(TABLE_NAMES.GROUP_MEMBERS).where({ pilgrim_id: pilgrimId }).first('group_id');
+    if (membership) await this.billing.releaseMember(t, membership.group_id, pilgrimId);
+    await t(TABLE_NAMES.GROUP_MEMBERS).where({ pilgrim_id: pilgrimId }).delete();
   }
 
   /**
@@ -47,6 +69,7 @@ export class PilgrimsService extends BaseService<Pilgrim, PilgrimsDao> {
         throw new NotFoundException('Pending delete request not found');
       }
 
+      await this.leaveGroup(t, request.pilgrim_id);
       await this.pilgrimsDao.deleteById(request.pilgrim_id, t);
 
       const updated = await this.deleteRequestDao.updateById(
@@ -187,33 +210,37 @@ export class PilgrimsService extends BaseService<Pilgrim, PilgrimsDao> {
     return updated;
   }
 
+  /** Detaches the pilgrim from their agency: out of the agency's group first, then logged. */
   async removeAgency(
     id: string,
     body: { notes?: string },
     user: any,
   ): Promise<Pilgrim | undefined> {
     const { notes } = body;
-    const userId = user.id;
+    const userId = user.user_id ?? user.id;
 
-    // Get previous agency_id for history
-    const pilgrim = await this.pilgrimsDao.findById(id);
-    const previousAgencyId = pilgrim?.agency_id || null;
+    return this.transaction(async (t) => {
+      const pilgrim = await this.pilgrimsDao.findById(id, t);
+      if (!pilgrim) throw new NotFoundException('Pilgrim not found');
+      const previousAgencyId = pilgrim.agency_id || null;
 
-    const updated = await this.pilgrimsDao.updateById(id, {
-      agency_id: null,
-      updated_at: new Date(),
-    } as Partial<Pilgrim>);
+      await this.leaveGroup(t, id);
+      const updated = await this.pilgrimsDao.updateById(id, {
+        agency_id: null,
+        is_guide: false,
+        updated_at: new Date(),
+      } as Partial<Pilgrim>, t);
 
-    // Log the action to history
-    await this.historyDao.createHistory({
-      pilgrim_id: id,
-      agency_id: previousAgencyId,
-      user_id: userId,
-      action: 'REMOVE',
-      notes: notes || null,
+      await this.historyDao.createHistory({
+        pilgrim_id: id,
+        agency_id: previousAgencyId,
+        user_id: userId,
+        action: 'REMOVE',
+        notes: notes || null,
+      }, t);
+
+      return updated;
     });
-
-    return updated;
   }
 
   async getAgencyHistory(
