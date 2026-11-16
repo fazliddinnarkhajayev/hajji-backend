@@ -8,6 +8,8 @@ import { Pilgrim, PilgrimsDao } from "src/shared/dao/piligrims.dao";
 import { PilgrimAgencyHistoryDao } from "src/shared/dao/pilgrim-agency-history.dao";
 import { PilgrimDeleteRequestDao, PilgrimDeleteRequest } from "src/shared/dao/pilgrim-delete-request.dao";
 import { CreatePilgrimDto } from "./dto/create-pilgrim.dto";
+import { UpdatePilgrimDto } from "./dto/update-pilgrim.dto";
+import { TABLE_NAMES } from "src/shared/constants";
 import { PaginatedResult } from "src/shared/interfaces/pagination.interface";
 import { SundryService } from "src/shared/services/sundry.service";
 
@@ -93,6 +95,41 @@ export class PilgrimsService extends BaseService<Pilgrim, PilgrimsDao> {
     };
 
     return this.transaction(run);
+  }
+
+  /**
+   * Updates the pilgrim. The phone is the pilgrim's OTP login, so a new phone is also written to
+   * users.username in the same transaction.
+   */
+  async update(id: string, dto: UpdatePilgrimDto, user?: any): Promise<Pilgrim | undefined> {
+    try {
+      return await this.transaction(async (t) => {
+        const pilgrim = await this.pilgrimsDao.findById(id, t);
+        if (!pilgrim) throw new NotFoundException('Pilgrim not found');
+
+        const patch: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(dto)) if (v !== undefined) patch[k] = v;
+
+        if (dto.phone !== undefined) {
+          const phone = this.sundryService.normalizePhone(dto.phone);
+          patch.phone = phone;
+          if (phone !== pilgrim.phone) {
+            const taken = await t(TABLE_NAMES.USERS).where({ username: phone }).whereNot({ id: pilgrim.user_id }).first('id');
+            if (taken) throw new BadRequestException('Phone is already used by another account');
+            await t(TABLE_NAMES.USERS).where({ id: pilgrim.user_id }).update({ username: phone });
+          }
+        }
+        if (Object.keys(patch).length === 0) throw new BadRequestException('Nothing to update');
+
+        patch.updated_at = new Date();
+        if (user) patch.updated_by_id = user.user_id ?? user.id;
+        return this.pilgrimsDao.updateById(id, patch as Partial<Pilgrim>, t);
+      });
+    } catch (err: any) {
+      // A concurrent update can still hit the unique indexes after the check above.
+      if (err?.code === '23505') throw new BadRequestException('PINFL or phone is already used by another pilgrim');
+      throw err;
+    }
   }
 
   async findAllPaginated(

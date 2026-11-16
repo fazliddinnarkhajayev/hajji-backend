@@ -112,14 +112,8 @@ export class ProfileService {
       }
     }
 
-    // Check if phone is already taken
-    if (data.phone) {
-      const existing = await this.pilgrimsDao.findByPhone(data.phone);
-      if (existing && existing.id !== id) {
-        throw new BadRequestException('Phone already in use');
-      }
-    }
-
+    // The phone is the pilgrim's OTP login (users.username) and can't be changed from the app
+    // without verifying the new number, so it's ignored here (mapUserProfileToPilgrim leaves it out).
     const pilgrimData = this.mapUserProfileToPilgrim(data);
     const profile = await this.pilgrimsDao.updateById(id, pilgrimData);
     if (!profile) {
@@ -189,7 +183,6 @@ export class ProfileService {
       first_name: userProfile.first_name,
       last_name: userProfile.last_name,
       middle_name: userProfile.middle_name,
-      phone: userProfile.phone,
       email: userProfile.email,
       avatar_url: userProfile.avatar_url,
       region: userProfile.region,

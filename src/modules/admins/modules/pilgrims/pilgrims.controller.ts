@@ -37,8 +37,8 @@ export class PilgrimsController {
   }
 
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() dto: UpdatePilgrimDto) {
-    return this.pilgrimsService.update(id, dto);
+  async update(@Param('id') id: string, @Body() dto: UpdatePilgrimDto, @CurrentUser() user: any) {
+    return this.pilgrimsService.update(id, dto, user);
   }
 
   @Delete(':id')
