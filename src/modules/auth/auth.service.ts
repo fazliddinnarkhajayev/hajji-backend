@@ -772,13 +772,20 @@ export class AuthService {
       this.configService.get<string>("REFRESH_TOKEN_SECRET") ||
       "change_me_refresh";
 
-    const accessToken = this.jwtService.sign(payload, {
-      secret: accessSecret,
-      expiresIn: this.parseExpiresIn(
-        this.configService.get<string>("ACCESS_TOKEN_EXPIRES_IN"),
-        900,
-      ) as any,
-    });
+    // Pilgrim tokens (hajji-guide app) never expire: the app has no refresh flow
+    // and works offline for weeks, so an expiring token silently stopped every
+    // authenticated call (Tawaf / Sa'y upload, plan sync) until a manual re-login.
+    // Logout revokes only the refresh token; the access token stays valid.
+    const accessToken =
+      userType === "PILGRIM"
+        ? this.jwtService.sign(payload, { secret: accessSecret })
+        : this.jwtService.sign(payload, {
+            secret: accessSecret,
+            expiresIn: this.parseExpiresIn(
+              this.configService.get<string>("ACCESS_TOKEN_EXPIRES_IN"),
+              900,
+            ) as any,
+          });
 
     // Generate refresh token
     const refreshToken = this.jwtService.sign(payload, {

@@ -54,7 +54,7 @@ Two login strategies:
 - **Admin/Agency:** username + password → bcrypt verify → access + refresh tokens
 - **Pilgrim:** phone-based OTP flow (`/auth/send-otp` → `/auth/verify-otp`) — OTP sessions stored in `otp_sessions` table, expire after `OTP_EXPIRY_MINUTES`
 
-Tokens: access token (15 min default), refresh token (7 days). Stored in `refresh_tokens` table.
+Tokens: access token (15 min default; PILGRIM access tokens never expire — the hajji-guide app has no refresh flow), refresh token (7 days). Stored in `refresh_tokens` table.
 
 ### Table Names
 
