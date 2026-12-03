@@ -9,8 +9,9 @@ import { AgenciesModule } from './agencies/agencies.module';
 import { WebSocketModule } from './websocket/websocket.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ChatModule } from './chat/chat.module';
+import { VisaPreparationModule } from './visa-preparation/visa.module';
 
 @Module({
-  imports: [AdminsModule, ReferencesModule, AuthModule, UsersModule, PilgrimsModule, MobileModule, AgenciesModule, WebSocketModule, NotificationsModule, ChatModule],
+  imports: [AdminsModule, ReferencesModule, AuthModule, UsersModule, PilgrimsModule, MobileModule, AgenciesModule, WebSocketModule, NotificationsModule, ChatModule, VisaPreparationModule],
 })
 export class ModulesModule { }
