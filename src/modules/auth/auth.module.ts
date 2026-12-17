@@ -17,11 +17,13 @@ import { DistrictsDao } from '../references/modules/districts/districts.dao';
 import { SundryService } from '../../shared/services/sundry.service';
 import { SmsService } from '../../shared/services/sms.service';
 import { TelegramLoginService } from './telegram-login.service';
+import { BillingService } from '../../shared/services/billing.service';
+import { PilgrimAgencyHistoryDao } from '../../shared/dao/pilgrim-agency-history.dao';
 
 @Module({
   imports: [CoreModule, JwtModule.register({}), UsersModule],
   controllers: [AuthController],
-  providers: [AuthService, TelegramLoginService, SundryService, SmsService, UsersAuthDao, UserActivityDao, AdminsDao, OtpSessionsDao, RefreshTokensDao, PilgrimsDao, AgencyUsersDao, CountriesDao, RegionsDao, DistrictsDao],
+  providers: [AuthService, TelegramLoginService, SundryService, SmsService, UsersAuthDao, UserActivityDao, AdminsDao, OtpSessionsDao, RefreshTokensDao, PilgrimsDao, AgencyUsersDao, CountriesDao, RegionsDao, DistrictsDao, BillingService, PilgrimAgencyHistoryDao],
   exports: [AuthService],
 })
 export class AuthModule { }
