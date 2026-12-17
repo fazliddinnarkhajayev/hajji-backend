@@ -37,6 +37,9 @@ import { SundryService } from "../../shared/services/sundry.service";
 import { SmsService } from "../../shared/services/sms.service";
 import { randomUUID } from "crypto";
 import { TelegramIdentity } from "./telegram-login.service";
+import { BillingService } from "../../shared/services/billing.service";
+import { PilgrimAgencyHistoryDao } from "../../shared/dao/pilgrim-agency-history.dao";
+import { TABLE_NAMES } from "../../shared/constants/table-names";
 
 export interface JwtPayload {
   user_id: string;
@@ -51,6 +54,15 @@ export interface TokenPair {
 
 /** Fixed OTP for the SMS channel while no SMS provider is connected (see sendOtp). */
 const SMS_MOCK_CODE = "123456";
+
+/**
+ * TEMPORARY: every pilgrim who registers through the app is attached to this agency
+ * (Musaffo tour) and group (12-12). Set to null / remove when no longer needed.
+ */
+const TEMP_AUTO_ATTACH: { agencyId: string; groupId: string } | null = {
+  agencyId: "0bebd1a8-e6cf-4d2a-9fdf-207bbdf2c07f",
+  groupId: "4992d25d-07f4-430b-9050-b5603f1cfd85",
+};
 
 @Injectable()
 export class AuthService {
@@ -73,6 +85,8 @@ export class AuthService {
     private readonly districtsDao: DistrictsDao,
     private readonly sundryService: SundryService,
     private readonly smsService: SmsService,
+    private readonly billing: BillingService,
+    private readonly historyDao: PilgrimAgencyHistoryDao,
   ) {}
 
   // ===================== Admin Login =====================
@@ -554,6 +568,10 @@ export class AuthService {
         trx,
       );
 
+      // TEMPORARY: attach to the fixed agency + group (see TEMP_AUTO_ATTACH).
+      const attached = await this.tempAutoAttach(trx, pilgrim.id, user.id);
+      if (attached) Object.assign(pilgrim, { agency_id: TEMP_AUTO_ATTACH!.agencyId });
+
       // Consume the OTP session so it can't be reused for another registration.
       if (verifiedSession) await this.otpSessionsDao.markUsed(verifiedSession.id, trx);
 
@@ -574,6 +592,39 @@ export class AuthService {
         user: pilgrim,
       };
     });
+  }
+
+  /**
+   * TEMPORARY: puts a freshly registered pilgrim into TEMP_AUTO_ATTACH's agency and group, the same
+   * way an agency would (agency set + history row, activation per billing rules, membership row).
+   * Runs in a savepoint: if anything fails (group gone, no coins, ...) it is logged and the
+   * registration itself still succeeds, just without the attachment.
+   */
+  private async tempAutoAttach(trx: Knex.Transaction, pilgrimId: string, userId: string): Promise<boolean> {
+    if (!TEMP_AUTO_ATTACH) return false;
+    const { agencyId, groupId } = TEMP_AUTO_ATTACH;
+    try {
+      await trx.transaction(async (sp) => {
+        const group = await sp(TABLE_NAMES.GROUPS)
+          .where({ id: groupId, agency_id: agencyId, is_deleted: false })
+          .first("id");
+        if (!group) throw new Error(`group ${groupId} of agency ${agencyId} not found`);
+
+        await sp(TABLE_NAMES.PILGRIMS)
+          .where({ id: pilgrimId })
+          .update({ agency_id: agencyId, updated_at: new Date() });
+        await this.historyDao.createHistory(
+          { pilgrim_id: pilgrimId, agency_id: agencyId, user_id: userId, action: "SET", notes: "Auto-attached on registration (temporary)" },
+          sp,
+        );
+        await this.billing.activateForGroup(sp, agencyId, pilgrimId, groupId, userId);
+        await sp(TABLE_NAMES.GROUP_MEMBERS).insert({ group_id: groupId, pilgrim_id: pilgrimId });
+      });
+      return true;
+    } catch (err: any) {
+      this.logger.warn(`Temp auto-attach failed for pilgrim ${pilgrimId}: ${err?.message ?? err}`);
+      return false;
+    }
   }
 
   private async registerPilgrimGoogle(
