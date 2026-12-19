@@ -2,17 +2,18 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { Knex } from 'knex';
 import { KNEX_CONNECTION } from 'src/core/database/database.constants';
 import { TABLE_NAMES } from 'src/shared/constants';
-import { BillingService } from 'src/shared/services/billing.service';
+import { BillingService, money, moneyRow } from 'src/shared/services/billing.service';
 import {
-  AdjustDto, CreateCurrencyDto, DecideRefundDto, RefundRequestsQueryDto, TopupDto, UpdateCurrencyDto,
+  AdjustDto, CreateCurrencyDto, DecideRefundDto, RefundRequestsQueryDto, SetAgencyPricingDto, TopupDto, UpdateCurrencyDto,
 } from './dto/billing.dto';
 
 const C = TABLE_NAMES.BILLING_CURRENCIES;
 const AG = TABLE_NAMES.AGENCIES;
 const R = TABLE_NAMES.REFUND_REQUESTS;
 const A = TABLE_NAMES.PILGRIM_ACTIVATIONS;
+const T = TABLE_NAMES.WALLET_TRANSACTIONS;
 
-/** Admin side of coin billing: prices, agency currency, top-ups and refund decisions. */
+/** Admin side of billing: currencies, each agency's currency and pilgrim price, top-ups and refund decisions. */
 @Injectable()
 export class AdminBillingService {
   constructor(
@@ -23,17 +24,16 @@ export class AdminBillingService {
   // ── Currencies ─────────────────────────────────────────────
 
   async currencies() {
-    const rows = await this.db(`${C} as c`)
+    return this.db(`${C} as c`)
       .select('c.*', this.db.raw(`(SELECT COUNT(*)::int FROM ${AG} a WHERE a.currency_code = c.code AND a.is_deleted = false) as agencies_count`))
       .orderBy([{ column: 'c.is_active', order: 'desc' }, { column: 'c.code' }]);
-    return rows.map((r) => ({ ...r, coin_price: Number(r.coin_price) }));
   }
 
   async createCurrency(dto: CreateCurrencyDto, userId?: string) {
     const exists = await this.db(C).where({ code: dto.code }).first();
     if (exists) throw new ConflictException('Currency already exists');
     const [row] = await this.db(C).insert({ ...dto, updated_by_id: userId ?? null }).returning('*');
-    return { ...row, coin_price: Number(row.coin_price) };
+    return row;
   }
 
   async updateCurrency(code: string, dto: UpdateCurrencyDto, userId?: string) {
@@ -43,31 +43,30 @@ export class AdminBillingService {
     }
     const [row] = await this.db(C).where({ code }).update({ ...dto, updated_at: new Date(), updated_by_id: userId ?? null }).returning('*');
     if (!row) throw new NotFoundException('Currency not found');
-    return { ...row, coin_price: Number(row.coin_price) };
+    return row;
   }
 
   // ── Agency wallets ─────────────────────────────────────────
 
-  /** Every agency with its balance, for the admin "Coin" page. */
+  /** Every agency with its currency, pilgrim price and balance, for the admin "To'lovlar" page. */
   async agencies() {
     const rows = await this.db(`${AG} as a`)
       .leftJoin(`${C} as c`, 'c.code', 'a.currency_code')
       .where('a.is_deleted', false)
       .whereNull('a.deleted_at')
       .select(
-        'a.id', 'a.name', 'a.status', 'a.coin_balance', 'a.currency_code', 'c.symbol as currency_symbol', 'c.coin_price',
+        'a.id', 'a.name', 'a.status', 'a.balance', 'a.pilgrim_price', 'a.currency_code', 'c.symbol as currency_symbol',
         this.db.raw(`to_char(a.trial_until, 'YYYY-MM-DD') as trial_until`),
         this.db.raw('(a.trial_until IS NOT NULL AND a.trial_until >= CURRENT_DATE) as trial_active'),
       )
       .orderBy('a.name');
-    return rows.map((r) => ({ ...r, coin_price: Number(r.coin_price) }));
+    return rows.map(moneyRow);
   }
 
-  private async agency(trx: Knex | Knex.Transaction, id: string) {
-    const row = await trx(`${AG} as a`)
-      .leftJoin(`${C} as c`, 'c.code', 'a.currency_code')
-      .where({ 'a.id': id, 'a.is_deleted': false })
-      .first('a.id', 'a.currency_code', 'c.coin_price');
+  private async agency(trx: Knex | Knex.Transaction, id: string, lock = false) {
+    const q = trx(AG).where({ id, is_deleted: false });
+    if (lock) q.forUpdate();
+    const row = await q.first('id', 'currency_code', 'balance', 'pilgrim_price');
     if (!row) throw new NotFoundException('Agency not found');
     return row;
   }
@@ -81,11 +80,55 @@ export class AdminBillingService {
     return this.billing.transactions(agencyId, pageIndex, pageSize, type);
   }
 
-  async setCurrency(agencyId: string, code: string) {
-    await this.agency(this.db, agencyId);
-    const currency = await this.db(C).where({ code, is_active: true }).first();
-    if (!currency) throw new BadRequestException('Unknown or inactive currency');
-    await this.db(AG).where({ id: agencyId }).update({ currency_code: code, updated_at: new Date() });
+  /**
+   * Sets the agency's pilgrim price and/or moves it to another currency. A currency change needs
+   * the balance in the new currency and the price in it (both converted by the admin) and writes a
+   * CURRENCY_CHANGE ledger row with the old currency and balance. Pilgrims already paid for keep
+   * the amount they were charged.
+   */
+  async setPricing(agencyId: string, dto: SetAgencyPricingDto, userId?: string) {
+    await this.db.transaction(async (trx) => {
+      const agency = await this.agency(trx, agencyId, true);
+      const changesCurrency = dto.currency_code !== undefined && dto.currency_code !== agency.currency_code;
+
+      if (changesCurrency) {
+        const currency = await trx(C).where({ code: dto.currency_code, is_active: true }).first();
+        if (!currency) throw new BadRequestException('Unknown or inactive currency');
+        if (dto.balance === undefined || dto.pilgrim_price === undefined) {
+          throw new BadRequestException({
+            message: 'Changing the currency needs the balance and the pilgrim price in the new currency',
+            code: 'CURRENCY_CHANGE_NEEDS_AMOUNTS',
+          });
+        }
+        const balance = money(dto.balance);
+        await trx(AG).where({ id: agencyId }).update({
+          currency_code: dto.currency_code,
+          balance,
+          pilgrim_price: money(dto.pilgrim_price),
+          updated_at: new Date(),
+        });
+        await trx(T).insert({
+          agency_id: agencyId,
+          type: 'CURRENCY_CHANGE',
+          amount: 0,
+          balance_after: balance,
+          currency_code: dto.currency_code,
+          previous_currency_code: agency.currency_code,
+          previous_balance: agency.balance,
+          pilgrim_price: money(dto.pilgrim_price),
+          note: dto.note ?? null,
+          created_by_id: userId ?? null,
+        });
+        return;
+      }
+
+      if (dto.balance !== undefined && money(dto.balance) !== money(agency.balance)) {
+        throw new BadRequestException('The balance is set here only with a currency change; use a top-up or an adjustment');
+      }
+      if (dto.pilgrim_price !== undefined) {
+        await trx(AG).where({ id: agencyId }).update({ pilgrim_price: money(dto.pilgrim_price), updated_at: new Date() });
+      }
+    });
     return this.billing.wallet(agencyId);
   }
 
@@ -107,26 +150,24 @@ export class AdminBillingService {
 
   /** One pilgrim's activations in every agency, newest first (one row per group). */
   async pilgrimActivations(pilgrimId: string) {
-    return this.db(`${A} as pa`)
+    const rows = await this.db(`${A} as pa`)
       .join(`${AG} as ag`, 'ag.id', 'pa.agency_id')
       .leftJoin(`${TABLE_NAMES.GROUPS} as g`, 'g.id', 'pa.group_id')
       .where('pa.pilgrim_id', pilgrimId)
       .select(
         'pa.id', 'pa.agency_id', 'ag.name as agency_name', 'pa.group_id', 'g.name as group_name', 'pa.status', 'pa.source',
-        'pa.coins', 'pa.reused_from_id', 'pa.transaction_id', 'pa.created_at', 'pa.consumed_at', 'pa.closed_at',
+        'pa.amount', 'pa.currency_code', 'pa.reused_from_id', 'pa.transaction_id', 'pa.created_at', 'pa.consumed_at', 'pa.closed_at',
       )
       .orderBy('pa.created_at', 'desc');
+    return rows.map(moneyRow);
   }
 
   async topup(agencyId: string, dto: TopupDto, userId?: string) {
     await this.db.transaction(async (trx) => {
-      const agency = await this.agency(trx, agencyId);
-      const price = Number(agency.coin_price);
-      await this.billing.move(trx, agencyId, dto.coins, {
+      await this.agency(trx, agencyId);
+      await this.billing.move(trx, agencyId, dto.amount, {
         type: 'TOPUP',
-        currency_code: agency.currency_code,
-        coin_price: price,
-        paid_amount: dto.paid_amount ?? Math.round(dto.coins * price * 100) / 100,
+        paid_amount: money(dto.amount),
         reference: dto.reference ?? null,
         note: dto.note ?? null,
         created_by_id: userId ?? null,
@@ -138,7 +179,7 @@ export class AdminBillingService {
   async adjust(agencyId: string, dto: AdjustDto, userId?: string) {
     await this.db.transaction(async (trx) => {
       await this.agency(trx, agencyId);
-      await this.billing.move(trx, agencyId, dto.coins, { type: 'ADJUSTMENT', note: dto.note, created_by_id: userId ?? null });
+      await this.billing.move(trx, agencyId, dto.amount, { type: 'ADJUSTMENT', note: dto.note, created_by_id: userId ?? null });
     });
     return this.billing.wallet(agencyId);
   }
@@ -156,7 +197,7 @@ export class AdminBillingService {
       .orderByRaw(`(r.status = 'PENDING') DESC, r.created_at DESC`)
       .limit(pageSize)
       .offset((pageIndex - 1) * pageSize);
-    return this.billing.page(items, Number(count), pageIndex, pageSize);
+    return this.billing.page(items.map(moneyRow), Number(count), pageIndex, pageSize);
   }
 
   /** For the badge on the "Qaytarish arizalari" tab. */
@@ -174,26 +215,41 @@ export class AdminBillingService {
     return { req, activation };
   }
 
-  /** Gives the coin back and closes the activation. */
+  /**
+   * Gives back the amount the activation was charged (not today's price) and closes it. An
+   * activation paid in a currency the agency no longer uses can't be refunded automatically.
+   */
   async approve(id: string, dto: DecideRefundDto, userId?: string) {
     await this.db.transaction(async (trx) => {
       const { req, activation } = await this.pendingRequest(trx, id);
-      const tx = await this.billing.move(trx, req.agency_id, activation.coins, {
-        type: 'REFUND',
-        pilgrim_count: 1,
-        group_id: activation.group_id,
-        note: `Ariza #${req.number}`,
-        created_by_id: userId ?? null,
-      });
+      const amount = money(activation.amount);
+      let transactionId: string | null = null;
+      if (amount > 0) {
+        const agency = await this.agency(trx, req.agency_id, true);
+        if (activation.currency_code && activation.currency_code !== agency.currency_code) {
+          throw new BadRequestException({
+            message: `Paid in ${activation.currency_code}, the agency now uses ${agency.currency_code}; refund it with an adjustment`,
+            code: 'REFUND_CURRENCY_MISMATCH',
+          });
+        }
+        const tx = await this.billing.move(trx, req.agency_id, amount, {
+          type: 'REFUND',
+          pilgrim_count: 1,
+          group_id: activation.group_id,
+          note: `Ariza #${req.number}`,
+          created_by_id: userId ?? null,
+        });
+        transactionId = tx.id;
+      }
       await trx(A).where({ id: activation.id }).update({ status: 'REFUNDED', updated_at: new Date() });
       await trx(R).where({ id }).update({
-        status: 'APPROVED', admin_comment: dto.admin_comment ?? null, decided_by_id: userId ?? null, decided_at: new Date(), transaction_id: tx.id,
+        status: 'APPROVED', admin_comment: dto.admin_comment ?? null, decided_by_id: userId ?? null, decided_at: new Date(), transaction_id: transactionId,
       });
     });
     return this.one(id);
   }
 
-  /** No coin back: the activation returns to what it was when the request was sent. */
+  /** Nothing back: the activation returns to what it was when the request was sent. */
   async reject(id: string, dto: DecideRefundDto, userId?: string) {
     await this.db.transaction(async (trx) => {
       const { req, activation } = await this.pendingRequest(trx, id);
@@ -209,7 +265,8 @@ export class AdminBillingService {
   }
 
   private async one(id: string) {
-    return refundRequestSelect(this.db, this.db(`${R} as r`).where('r.id', id)).first();
+    const row = await refundRequestSelect(this.db, this.db(`${R} as r`).where('r.id', id)).first();
+    return row && moneyRow(row);
   }
 }
 
@@ -224,7 +281,7 @@ export function refundRequestSelect(db: Knex, q: Knex.QueryBuilder) {
     .select(
       'r.id', 'r.number', 'r.agency_id', 'ag.name as agency_name', 'r.activation_id', 'r.reason', 'r.comment', 'r.status',
       'r.previous_status', 'r.had_documents', 'r.admin_comment', 'r.created_at', 'r.decided_at', 'du.username as decided_by_name',
-      'pa.coins', 'pa.source', 'pa.pilgrim_id', 'pa.group_id', 'g.name as group_name', 'p.passport_number',
+      'pa.amount', 'pa.currency_code', 'pa.source', 'pa.pilgrim_id', 'pa.group_id', 'g.name as group_name', 'p.passport_number',
       db.raw(`NULLIF(TRIM(CONCAT_WS(' ', p.last_name, p.first_name, p.middle_name)), '') as pilgrim_name`),
     );
 }

@@ -289,7 +289,7 @@ export class PilgrimsDao extends BaseDao<Pilgrim> {
             JOIN ${TABLE_NAMES.GROUPS} g ON g.id = gm.group_id
             WHERE gm.pilgrim_id = ${TABLE_NAMES.PILGRIMS}.id LIMIT 1) as "group"`,
         ),
-        // Live coin activation for the pilgrim's current agency: status IN_USE | FREE | REFUND_PENDING (or null) and source PAID | TRIAL | LEGACY.
+        // Live billing activation for the pilgrim's current agency: status IN_USE | FREE | REFUND_PENDING (or null) and source PAID | TRIAL | LEGACY.
         this.db.raw(
           `(SELECT pa.status FROM ${TABLE_NAMES.PILGRIM_ACTIVATIONS} pa
             WHERE pa.pilgrim_id = ${TABLE_NAMES.PILGRIMS}.id AND pa.agency_id = ${TABLE_NAMES.PILGRIMS}.agency_id
@@ -346,7 +346,7 @@ export class PilgrimsDao extends BaseDao<Pilgrim> {
             JOIN ${TABLE_NAMES.GROUPS} g ON g.id = gm.group_id
             WHERE gm.pilgrim_id = ${TABLE_NAMES.PILGRIMS}.id LIMIT 1) as "group"`,
         ),
-        // Live coin activation for the pilgrim's current agency: status IN_USE | FREE | REFUND_PENDING (or null) and source PAID | TRIAL | LEGACY.
+        // Live billing activation for the pilgrim's current agency: status IN_USE | FREE | REFUND_PENDING (or null) and source PAID | TRIAL | LEGACY.
         this.db.raw(
           `(SELECT pa.status FROM ${TABLE_NAMES.PILGRIM_ACTIVATIONS} pa
             WHERE pa.pilgrim_id = ${TABLE_NAMES.PILGRIMS}.id AND pa.agency_id = ${TABLE_NAMES.PILGRIMS}.agency_id

@@ -2,14 +2,14 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { Knex } from 'knex';
 import { KNEX_CONNECTION } from 'src/core/database/database.constants';
 import { TABLE_NAMES } from 'src/shared/constants';
-import { BillingService } from 'src/shared/services/billing.service';
+import { BillingService, moneyRow } from 'src/shared/services/billing.service';
 import { refundRequestSelect } from 'src/modules/admins/modules/billing/billing.service';
 import { ActivationsQueryDto, AgencyRefundRequestsQueryDto, CreateRefundRequestDto } from './billing.dto';
 
 const A = TABLE_NAMES.PILGRIM_ACTIVATIONS;
 const R = TABLE_NAMES.REFUND_REQUESTS;
 
-/** Agency side of coin billing: own wallet, history, activations and refund requests. */
+/** Agency side of billing: own wallet, history, activations and refund requests. */
 @Injectable()
 export class AgencyBillingService {
   constructor(
@@ -34,7 +34,7 @@ export class AgencyBillingService {
     if (q.status) base.where('pa.status', q.status);
     if (q.source) base.where('pa.source', q.source);
     if (q.pilgrim_id) base.where('pa.pilgrim_id', q.pilgrim_id);
-    if (q.refundable === 'true') base.whereIn('pa.status', ['IN_USE', 'FREE']).where('pa.coins', '>', 0);
+    if (q.refundable === 'true') base.whereIn('pa.status', ['IN_USE', 'FREE']).where('pa.amount', '>', 0);
     const text = q.q?.trim();
     if (text) {
       const like = `%${text.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
@@ -45,14 +45,14 @@ export class AgencyBillingService {
       .clone()
       .leftJoin(`${TABLE_NAMES.GROUPS} as g`, 'g.id', 'pa.group_id')
       .select(
-        'pa.id', 'pa.pilgrim_id', 'pa.status', 'pa.source', 'pa.coins', 'pa.group_id', 'g.name as group_name',
+        'pa.id', 'pa.pilgrim_id', 'pa.status', 'pa.source', 'pa.amount', 'pa.currency_code', 'pa.group_id', 'g.name as group_name',
         'pa.reused_from_id', 'pa.created_at', 'pa.consumed_at', 'pa.closed_at',
         'p.passport_number', this.db.raw(`NULLIF(TRIM(CONCAT_WS(' ', p.last_name, p.first_name, p.middle_name)), '') as pilgrim_name`),
       )
       .orderBy('pa.created_at', 'desc')
       .limit(pageSize)
       .offset((pageIndex - 1) * pageSize);
-    return this.billing.page(items, Number(count), pageIndex, pageSize);
+    return this.billing.page(items.map(moneyRow), Number(count), pageIndex, pageSize);
   }
 
   async refundRequests(agencyId: string, q: AgencyRefundRequestsQueryDto) {
@@ -65,18 +65,22 @@ export class AgencyBillingService {
       .orderBy('r.created_at', 'desc')
       .limit(pageSize)
       .offset((pageIndex - 1) * pageSize);
-    return this.billing.page(items, Number(count), pageIndex, pageSize);
+    return this.billing.page(items.map(moneyRow), Number(count), pageIndex, pageSize);
   }
 
   /**
-   * Asks for the activation's coin back. A pilgrim still in a group is taken out of it first
+   * Asks for the amount the activation was charged back. A pilgrim still in a group is taken out of it first
    * (with their room places); the activation waits as REFUND_PENDING until an admin decides.
    */
   async createRefundRequest(agencyId: string, dto: CreateRefundRequestDto, userId?: string) {
     const id = await this.db.transaction(async (trx) => {
       const activation = await trx(A).where({ id: dto.activation_id, agency_id: agencyId }).forUpdate().first();
       if (!activation) throw new NotFoundException('Activation not found');
-      if (activation.coins <= 0) throw new BadRequestException('This activation was free, nothing to refund');
+      if (Number(activation.amount) <= 0) throw new BadRequestException('This activation was free, nothing to refund');
+      const agency = await trx(TABLE_NAMES.AGENCIES).where({ id: agencyId }).first('currency_code');
+      if (activation.currency_code && activation.currency_code !== agency?.currency_code) {
+        throw new BadRequestException({ message: 'Paid in a currency the agency no longer uses', code: 'REFUND_CURRENCY_MISMATCH' });
+      }
       if (activation.status !== 'IN_USE' && activation.status !== 'FREE') {
         throw new BadRequestException('Only an activation in use or unused can be refunded');
       }
@@ -112,6 +116,7 @@ export class AgencyBillingService {
         .returning('id');
       return row.id as string;
     });
-    return refundRequestSelect(this.db, this.db(`${R} as r`).where('r.id', id)).first();
+    const row = await refundRequestSelect(this.db, this.db(`${R} as r`).where('r.id', id)).first();
+    return row && moneyRow(row);
   }
 }

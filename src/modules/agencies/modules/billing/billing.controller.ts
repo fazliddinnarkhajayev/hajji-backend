@@ -12,7 +12,7 @@ const MANAGE_ROLES = [AgencyUserRoleEnum.SUPERADMIN, AgencyUserRoleEnum.SUPERVIS
 export class AgencyBillingController {
   constructor(private readonly service: AgencyBillingService) {}
 
-  /** Balance and coin price; every agency user sees it (the header shows the balance). */
+  /** Balance, currency and pilgrim price; every agency user sees it (the header shows the balance). */
   @Get('wallet')
   wallet(@CurrentUser() user: any) {
     return this.service.wallet(user.agency_id);

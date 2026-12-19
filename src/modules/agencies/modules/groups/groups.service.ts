@@ -168,9 +168,9 @@ export class GroupsService {
   // ── Group Members ──────────────────────────────────────────
 
   /**
-   * Adds the pilgrim and takes one coin for them in the same transaction (free if they already
-   * hold an unused activation or the agency is in its test period). No coins: 402
-   * INSUFFICIENT_COINS and nothing is written.
+   * Adds the pilgrim and takes the agency's pilgrim price for them in the same transaction (free if they already
+   * hold an unused activation or the agency is in its test period). Balance too low: 402
+   * INSUFFICIENT_BALANCE and nothing is written.
    */
   async addPilgrimToGroup(groupId: string, agencyId: string, pilgrimId: string, userId?: string): Promise<any> {
     return this.db.transaction(async (trx) => {
@@ -204,7 +204,8 @@ export class GroupsService {
           pilgrim_id: groupMember.pilgrim_id,
           pilgrim_name: fullName || 'Unknown',
           joined_at: groupMember.joined_at,
-          coins_charged: activation.charged,
+          amount_charged: activation.charged,
+          currency_code: activation.currency_code,
           activation_source: activation.source,
         },
       };

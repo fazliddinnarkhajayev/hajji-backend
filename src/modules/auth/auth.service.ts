@@ -597,7 +597,7 @@ export class AuthService {
   /**
    * TEMPORARY: puts a freshly registered pilgrim into TEMP_AUTO_ATTACH's agency and group, the same
    * way an agency would (agency set + history row, activation per billing rules, membership row).
-   * Runs in a savepoint: if anything fails (group gone, no coins, ...) it is logged and the
+   * Runs in a savepoint: if anything fails (group gone, balance too low, ...) it is logged and the
    * registration itself still succeeds, just without the attachment.
    */
   private async tempAutoAttach(trx: Knex.Transaction, pilgrimId: string, userId: string): Promise<boolean> {

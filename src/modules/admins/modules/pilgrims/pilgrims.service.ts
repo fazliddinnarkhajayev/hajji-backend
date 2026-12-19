@@ -28,7 +28,7 @@ export class PilgrimsService extends BaseService<Pilgrim, PilgrimsDao> {
   }
 
   /**
-   * Takes the pilgrim out of their group, room and room request, and settles the group's coin
+   * Takes the pilgrim out of their group, room and room request, and settles the group's billing
    * activation (FREE or CONSUMED, see BillingService.releaseMember). Refuses while the pilgrim
    * guides a group that is still running, so the group is never left without its guide.
    */

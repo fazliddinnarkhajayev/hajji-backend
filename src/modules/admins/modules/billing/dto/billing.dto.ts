@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-  IsBoolean, IsDateString, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsPositive, IsString, Length, Matches, MaxLength, Min, NotEquals,
+  IsBoolean, IsDateString, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, Length, Matches, MaxLength, Min, NotEquals,
   ValidateIf,
 } from 'class-validator';
 import { PaginationDto } from 'src/shared/dto/pagination.dto';
@@ -15,9 +15,6 @@ export class CreateCurrencyDto {
 
   @IsString() @IsNotEmpty() @MaxLength(10)
   symbol: string;
-
-  @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @IsPositive()
-  coin_price: number;
 }
 
 export class UpdateCurrencyDto {
@@ -27,16 +24,27 @@ export class UpdateCurrencyDto {
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(10)
   symbol?: string;
 
-  @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @IsPositive()
-  coin_price?: number;
-
   @IsOptional() @IsBoolean()
   is_active?: boolean;
 }
 
-export class SetAgencyCurrencyDto {
-  @Matches(/^[A-Z]{3}$/)
-  currency_code: string;
+/**
+ * The agency's currency and price for one pilgrim. Changing the currency needs `balance`: the
+ * agency's balance written again in the new currency (the admin converts it; 0 is fine).
+ */
+export class SetAgencyPricingDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/)
+  currency_code?: string;
+
+  /** Price of one pilgrim trip in the agency's currency; 0 = free. Already paid pilgrims keep their price. */
+  @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0)
+  pilgrim_price?: number;
+
+  @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0)
+  balance?: number;
+
+  @IsOptional() @IsString() @MaxLength(1000)
+  note?: string;
 }
 
 export class SetAgencyTrialDto {
@@ -48,12 +56,9 @@ export class SetAgencyTrialDto {
 }
 
 export class TopupDto {
-  @Type(() => Number) @IsInt() @Min(1)
-  coins: number;
-
-  /** Defaults to coins × the agency currency's coin price; set it for a discount. */
-  @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0)
-  paid_amount?: number;
+  /** Money added to the balance, in the agency's currency. */
+  @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01)
+  amount: number;
 
   @IsOptional() @IsString() @MaxLength(100)
   reference?: string;
@@ -63,8 +68,9 @@ export class TopupDto {
 }
 
 export class AdjustDto {
-  @Type(() => Number) @IsInt() @NotEquals(0)
-  coins: number;
+  /** Positive adds, negative takes (never below 0), in the agency's currency. */
+  @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @NotEquals(0)
+  amount: number;
 
   @IsString() @Length(3, 1000)
   note: string;

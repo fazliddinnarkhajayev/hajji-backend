@@ -3,7 +3,7 @@ import { AdminOnlyGuard } from 'src/shared/guards/admin-only.guard';
 import { CurrentUser } from 'src/shared/decorators';
 import { AdminBillingService } from './billing.service';
 import {
-  AdjustDto, CreateCurrencyDto, DecideRefundDto, RefundRequestsQueryDto, SetAgencyCurrencyDto, SetAgencyTrialDto, TopupDto, TransactionsQueryDto, UpdateCurrencyDto,
+  AdjustDto, CreateCurrencyDto, DecideRefundDto, RefundRequestsQueryDto, SetAgencyPricingDto, SetAgencyTrialDto, TopupDto, TransactionsQueryDto, UpdateCurrencyDto,
 } from './dto/billing.dto';
 
 const uid = (user: any): string | undefined => user?.user_id ?? user?.id;
@@ -43,9 +43,9 @@ export class AdminBillingController {
     return this.service.transactions(id, q.page_index, q.page_size, q.type);
   }
 
-  @Patch('agencies/:id/currency')
-  setCurrency(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetAgencyCurrencyDto) {
-    return this.service.setCurrency(id, dto.currency_code);
+  @Patch('agencies/:id/pricing')
+  setPricing(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetAgencyPricingDto, @CurrentUser() user: any) {
+    return this.service.setPricing(id, dto, uid(user));
   }
 
   @Patch('agencies/:id/trial')
