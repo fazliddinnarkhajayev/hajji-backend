@@ -89,6 +89,17 @@ OTP_EXPIRY_MINUTES=
 DEFAULT_COUNTRY_ID=
 ```
 
+Optional (ratsiya "Internet orqali", `src/modules/mobile/modules/voice`):
+
+```
+VOICE_RELAY_URL=      # wss://<host>/api/mobile/voice/relay; default derived from X-Forwarded-Host/Proto
+VOICE_ICE_SERVERS=    # JSON [{"urls":["stun:..."]},{"urls":["turn:..."],"username":"..","credential":".."}]; default Google STUN
+```
+
+The relay is a raw WebSocket on the HTTP server (`/<API_PREFIX>/mobile/voice/relay?ticket=`), next to socket.io.
+nginx must pass `Upgrade`/`Connection` headers on `/api`. Sessions are in memory: run a single instance; a restart
+ends live broadcasts (guides start again, pilgrims rescan). The relay only forwards end-to-end encrypted frames.
+
 ## Key Conventions
 
 - **Transactions:** Pass a Knex `trx` object through the service → DAO call chain for atomic operations.
