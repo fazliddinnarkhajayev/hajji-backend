@@ -17,6 +17,7 @@ import { MobileVoiceModule } from './voice/voice.module';
     MobileLocationsModule,
     MobileRitualsModule,
     MobileRitualSessionsModule,
+    MobileVoiceModule,
   ],
 })
 export class MobileModulesModule {}
