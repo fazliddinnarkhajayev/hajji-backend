@@ -56,13 +56,10 @@ export interface TokenPair {
 const SMS_MOCK_CODE = "123456";
 
 /**
- * TEMPORARY: every pilgrim who registers through the app is attached to this agency
- * (Musaffo tour) and group (12-12). Set to null / remove when no longer needed.
+ * TEMPORARY, now off (null): when set, every pilgrim who registers through the app is attached
+ * to this agency and group.
  */
-const TEMP_AUTO_ATTACH: { agencyId: string; groupId: string } | null = {
-  agencyId: "0bebd1a8-e6cf-4d2a-9fdf-207bbdf2c07f",
-  groupId: "4992d25d-07f4-430b-9050-b5603f1cfd85",
-};
+const TEMP_AUTO_ATTACH: { agencyId: string; groupId: string } | null = null;
 
 @Injectable()
 export class AuthService {
