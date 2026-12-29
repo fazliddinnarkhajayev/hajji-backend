@@ -1,8 +1,8 @@
 import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
-import { ERRORS, FIELDS, STATUSES, Status } from './visa-policy';
+import { ERRORS, FIELDS, STATUSES, Status, WORKFLOWS } from './visa-policy';
 export class CreateVisaDto {
   @IsUUID() pilgrim_id: string;
-  @IsIn(['MOFA_UNVERIFIED', 'FIXTURE_V1']) workflow: string;
+  @IsIn(WORKFLOWS) workflow: string;
 }
 export class PairVisaDto {
   @Matches(/^[a-f0-9]{64}$/) challenge: string;

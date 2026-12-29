@@ -1,6 +1,8 @@
 export const STATUSES = ['CREATED', 'VALIDATING', 'READY', 'FILLING', 'WAITING_FOR_USER', 'READY_FOR_REVIEW', 'COMPLETED', 'FAILED', 'CANCELLED'] as const;
 export type Status = typeof STATUSES[number];
 export const TERMINAL = ['COMPLETED', 'FAILED', 'CANCELLED'];
+export const WORKFLOWS = ['MOFA_V1', 'MOFA_UNVERIFIED', 'FIXTURE_V1'];
+export const SUPPORTED = ['MOFA_V1', 'FIXTURE_V1'];
 export const FIELDS = ['first_name', 'last_name', 'passport_number', 'birth_date', 'passport_issued_at', 'passport_expires_at', 'citizenship', 'passport_document', 'hajj_reference', 'workflow_verification'];
 export const ERRORS = ['UNSUPPORTED_WORKFLOW', 'MISSING_DATA', 'USER_PAUSED', 'TAB_CLOSED', 'PAGE_CHANGED', 'FIELD_CONFLICT', 'FORM_CHANGED', 'PARTIAL_FILL', 'MANUAL_ACTION', 'BACKEND_UNAVAILABLE'];
 const transitions: Record<Status, Status[]> = {
@@ -36,6 +38,8 @@ export function requirements(p: Record<string, any>, workflow: string) {
   if (data.birth_date && data.birth_date >= today) missing.push('birth_date');
   if (data.passport_expires_at && data.passport_expires_at <= today) missing.push('passport_expires_at');
   if (data.passport_issued_at && (data.passport_issued_at > today || (data.passport_expires_at && data.passport_issued_at >= data.passport_expires_at))) missing.push('passport_issued_at');
-  if (workflow !== 'FIXTURE_V1') missing.push('workflow_verification', 'hajj_reference');
-  return { data, missing_fields: [...new Set(missing)], supported: workflow === 'FIXTURE_V1', documents: { passport: !!p.passport_photo_path, upload: 'MANUAL' } };
+  // MOFA_UNVERIFIED is the legacy placeholder: it never becomes fillable. MOFA_V1 is the
+  // verified visa.mofa.gov.sa workflow and needs only the passport fields above.
+  if (workflow === 'MOFA_UNVERIFIED') missing.push('workflow_verification', 'hajj_reference');
+  return { data, missing_fields: [...new Set(missing)], supported: SUPPORTED.includes(workflow), documents: { passport: !!p.passport_photo_path, upload: 'MANUAL' } };
 }

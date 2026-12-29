@@ -5,7 +5,7 @@ import { realpath, stat } from 'fs/promises';
 import { resolve, relative, isAbsolute, extname } from 'path';
 import { KNEX_CONNECTION } from '../../core/database/database.constants';
 import { CreateVisaDto, ExternalVisaDto, ProgressVisaDto } from './visa.dto';
-import { allowedTransition, requirements, TERMINAL } from './visa-policy';
+import { allowedTransition, requirements, TERMINAL, WORKFLOWS } from './visa-policy';
 
 const J = 'visa_preparation_jobs', G = 'visa_preparation_grants', E = 'visa_preparation_events';
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -28,7 +28,7 @@ export class VisaPreparationService {
     return p;
   }
   private workflow(workflow: string) {
-    if (!['MOFA_UNVERIFIED', 'FIXTURE_V1'].includes(workflow)) throw new BadRequestException('UNSUPPORTED_WORKFLOW');
+    if (!WORKFLOWS.includes(workflow)) throw new BadRequestException('UNSUPPORTED_WORKFLOW');
     if (workflow === 'FIXTURE_V1' && (process.env.NODE_ENV === 'production' || process.env.VISA_ENABLE_FIXTURE !== 'true')) throw new BadRequestException('FIXTURE_DISABLED');
   }
   async validate(actor: Actor, dto: CreateVisaDto) {
